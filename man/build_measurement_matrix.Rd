@@ -4,12 +4,14 @@
 \alias{build_measurement_matrix}
 \title{Build measurement matrix}
 \usage{
-build_measurement_matrix(data, colname_aadt = "aadt")
+build_measurement_matrix(data, colname_aadt = "aadt", sparse = FALSE)
 }
 \arguments{
 \item{data}{Data frame containing the row "aadt"}
 
 \item{colname_aadt}{Column name of column containing AADT}
+
+\item{sparse}{Logical, should the returned matrix be a sparse matrix? Default is FALSE.}
 }
 \value{
 A matrix with each row corresponding to a traffic link with a measured traffic volume, and columns corresponding to all traffic links. For each row, the entry corresponding to the given traffic link has value 1.

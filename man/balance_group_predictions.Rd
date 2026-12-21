@@ -47,7 +47,7 @@ Default is 1e-10.}
 \item{compute_condition_number}{Logical, default FALSE. If TRUE, calculate the
 condition number also for rank-deficient groups, where it is diagnostic only.
 Full-rank groups always calculate it for solver selection. Other diagnostics
-are unaffected.}
+are unaffected. Only used by the dense method.}
 }
 \value{
 A list with three elements:
