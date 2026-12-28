@@ -6,24 +6,27 @@
 #'
 #' @param data Data frame containing the row "aadt"
 #' @param colname_aadt Column name of column containing AADT
+#' @param sparse Logical, should the returned matrix be a sparse matrix? Default is FALSE.
 #'
 #' @returns A matrix with each row corresponding to a traffic link with a measured traffic volume, and columns corresponding to all traffic links. For each row, the entry corresponding to the given traffic link has value 1.
 #' @export
 #'
-build_measurement_matrix <- function(data, colname_aadt = "aadt") {
+build_measurement_matrix <- function(data, colname_aadt = "aadt", sparse = FALSE) {
   n_e <- nrow(data)
   measured_links <- which(!is.na(data[[colname_aadt]]))
   n_p <- length(measured_links)
 
   # Create sparse matrix directly
   A_2 <- Matrix::sparseMatrix(
-    i = 1:n_p,           # row indices
+    i = seq_len(n_p),    # row indices
     j = measured_links,   # column indices
     x = 1,               # values (all 1s)
     dims = c(n_p, n_e)
   )
 
-  return(as.matrix(A_2))
+  if (!sparse) A_2 <- as.matrix(A_2)
+
+  return(A_2)
 }
 
 

@@ -287,6 +287,26 @@ predictions_total <- dplyr::full_join(predictions_total, balanced_model_total$ba
 #> Joining with `by = join_by(id)`
 ```
 
+The balancing above uses the default `method = "dense"`, which needs the network to be split into clusters. With `method = "sparse"` only the non-zero matrix elements are stored, so the whole network can be balanced as one system (`balancing_grouping_variable = NULL`). Each flow constraint gets a small variance `eps`, and with `lock_negative = TRUE` links that get negative values are locked to 0 inside the solution, so the nodes still balance.
+
+``` r
+sparse_model_total <- balance_predictions(data = predictions_total,
+                                          nodes = nodes,
+                                          balancing_grouping_variable = NULL,
+                                          nodes_to_balance = "complete nodes",
+                                          year = year,
+                                          method = "sparse",
+                                          eps = 1e-4,
+                                          lock_negative = TRUE)
+
+# Compare with the dense method
+cmp <- dplyr::inner_join(balanced_model_total$balanced_res, sparse_model_total$balanced_res,
+                         by = "id", suffix = c("_dense", "_sparse"))
+summary(cmp$balanced_pred_sparse - cmp$balanced_pred_dense)
+sparse_model_total$diagnostics$locked         # links locked to 0
+sparse_model_total$diagnostics$max_imbalance  # should be ~0
+```
+
 And that completes the modelling workflow!
 
 ### Examining the results
