@@ -378,7 +378,8 @@ balance_group_predictions <- function(data, nodes, model = NULL, pred = NULL, sd
   }
   if (rank_deficit > 0) {
     # Use pseudoinverse for rank-deficient systems
-    Sigma_b_inv <- MASS::ginv(Sigma_b)
+    #Sigma_b_inv <- MASS::ginv(Sigma_b)
+    Sigma_b_inv <- MASS::ginv(Sigma_b, tol = getOption("xdt_ginv_tol", sqrt(.Machine$double.eps)))
     method <- "pseudoinverse"
   } else if (condition_number > 1e12) {
     # Use regularization for ill-conditioned systems
@@ -394,10 +395,10 @@ balance_group_predictions <- function(data, nodes, model = NULL, pred = NULL, sd
   # Step 6: Calculate posterior mean and variance
   balancing_gain <- Sigma_vb %*% Sigma_b_inv
   mu_v_given_b <- mu_v + balancing_gain %*% (b - A %*% mu_v)
-  
+
   # The check is not used anywhere, commented out to avoid unnecessary computation
   # check <- balancing_gain %*% t(Sigma_vb)
-  
+
   # Each diagonal entry of the matrix product is a dot product of matching rows.
   posterior_var <- prior_var - rowSums(balancing_gain * Sigma_vb)
 
