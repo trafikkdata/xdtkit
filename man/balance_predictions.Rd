@@ -11,7 +11,11 @@ balance_predictions(
   nodes_to_balance = "complete_nodes",
   heavy_vehicle = FALSE,
   year,
-  compute_condition_number = FALSE
+  compute_condition_number = FALSE,
+  method = c("dense", "sparse"),
+  eps = 1e-04,
+  lock_negative = TRUE,
+  max_iter = 20
 )
 }
 \arguments{
@@ -23,7 +27,7 @@ flow conservation constraints.}
 
 \item{balancing_grouping_variable}{Either a character string specifying a column name
 in `data` for grouping, "run_clustering" to perform strategic network clustering,
-"no_clustering" to treat all data as one group, or a data frame with cluster
+"no_clustering" or NULL to treat all data as one group, or a data frame with cluster
 assignments containing columns `id` and `cluster_id`.}
 
 \item{nodes_to_balance}{Character string specifying which nodes to include in flow
@@ -38,7 +42,18 @@ based on data age.}
 \item{compute_condition_number}{Logical, default FALSE. If TRUE, calculate the
 condition number also for rank-deficient groups, where it is diagnostic only.
 Full-rank groups always calculate it for solver selection. Other diagnostics
-are unaffected.}
+are unaffected. Only used by the dense method.}
+
+\item{method}{Either "dense" (default) or "sparse". See Details.}
+
+\item{eps}{Variance of each flow constraint with `method = "sparse"`.
+Default is 1e-4.}
+
+\item{lock_negative}{Logical, default TRUE. With `method = "sparse"`, links
+with negative balanced values are locked to 0 and the system is solved again.}
+
+\item{max_iter}{Maximum number of solves with `lock_negative = TRUE`.
+Default is 20.}
 }
 \value{
 A list with two elements:
@@ -47,7 +62,9 @@ A list with two elements:
     `balanced_sd` (or `balanced_sd_heavy`).}
   \item{diagnostics}{A list containing diagnostic information including measurement
     standard deviations, predictions by group, and group-specific diagnostics and
-    incidence matrices.}
+    incidence matrices. With `method = "sparse"` it also contains `locked`, the ids
+    of links locked to 0, and `max_imbalance`, the largest absolute flow imbalance
+    within any group.}
 }
 \description{
 This function applies a two-stage Bayesian approach to traffic volume predictions.
@@ -67,8 +84,26 @@ The function implements a Bayesian updating approach where:
 
 The measurement error variance represents sensor/temporal uncertainty rather than
 total observed variance, and is calculated using `calculate_measurement_error()`.
+
+Two solvers are available:
+\itemize{
+  \item `"dense"` stores full matrices and uses `solve()`, or `MASS::ginv()` when the
+    system is singular. Flow constraints are exact. Negative values are set to 0
+    afterwards. Memory grows with the square of the group size, so large networks
+    must be split into clusters.
+  \item `"sparse"` only stores the non-zero elements and uses a sparse Cholesky
+    factor (`Matrix::Cholesky()`), so the whole network can be one group
+    (`balancing_grouping_variable = NULL`). Each flow constraint gets the small
+    variance `eps`, which keeps the system solvable when constraints are dependent.
+    With the default 1e-4 the constraints are practically exact; larger values let
+    the nodes balance less exactly. With `lock_negative = TRUE` negative links are
+    locked to 0 inside the solution, so the nodes still balance. Clipping afterwards
+    (`lock_negative = FALSE`, and the dense method) breaks the balance at nodes
+    next to clipped links.
+}
 }
 \seealso{
-\code{\link{balance_group_predictions}}, \code{\link{calculate_measurement_error}},
+\code{\link{balance_group_predictions}}, \code{\link{balance_group_sparse}},
+  \code{\link{calculate_measurement_error}},
   \code{\link{strategic_network_clustering}}
 }

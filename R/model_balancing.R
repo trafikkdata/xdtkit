@@ -14,7 +14,7 @@
 #'   flow conservation constraints.
 #' @param balancing_grouping_variable Either a character string specifying a column name
 #'   in `data` for grouping, "run_clustering" to perform strategic network clustering,
-#'   "no_clustering" to treat all data as one group, or a data frame with cluster
+#'   "no_clustering" or NULL to treat all data as one group, or a data frame with cluster
 #'   assignments containing columns `id` and `cluster_id`.
 #' @param nodes_to_balance Character string specifying which nodes to include in flow
 #'   balancing. Default is "complete_nodes".
@@ -25,7 +25,14 @@
 #' @param compute_condition_number Logical, default FALSE. If TRUE, calculate the
 #'   condition number also for rank-deficient groups, where it is diagnostic only.
 #'   Full-rank groups always calculate it for solver selection. Other diagnostics
-#'   are unaffected.
+#'   are unaffected. Only used by the dense method.
+#' @param method Either "dense" (default) or "sparse". See Details.
+#' @param eps Variance of each flow constraint with `method = "sparse"`.
+#'   Default is 1e-4.
+#' @param lock_negative Logical, default TRUE. With `method = "sparse"`, links
+#'   with negative balanced values are locked to 0 and the system is solved again.
+#' @param max_iter Maximum number of solves with `lock_negative = TRUE`.
+#'   Default is 20.
 #'
 #' @return A list with two elements:
 #'   \item{balanced_res}{A data frame with balanced predictions containing columns
@@ -33,7 +40,9 @@
 #'     `balanced_sd` (or `balanced_sd_heavy`).}
 #'   \item{diagnostics}{A list containing diagnostic information including measurement
 #'     standard deviations, predictions by group, and group-specific diagnostics and
-#'     incidence matrices.}
+#'     incidence matrices. With `method = "sparse"` it also contains `locked`, the ids
+#'     of links locked to 0, and `max_imbalance`, the largest absolute flow imbalance
+#'     within any group.}
 #'
 #' @details
 #' The function implements a Bayesian updating approach where:
@@ -48,7 +57,25 @@
 #' The measurement error variance represents sensor/temporal uncertainty rather than
 #' total observed variance, and is calculated using `calculate_measurement_error()`.
 #'
-#' @seealso \code{\link{balance_group_predictions}}, \code{\link{calculate_measurement_error}},
+#' Two solvers are available:
+#' \itemize{
+#'   \item `"dense"` stores full matrices and uses `solve()`, or `MASS::ginv()` when the
+#'     system is singular. Flow constraints are exact. Negative values are set to 0
+#'     afterwards. Memory grows with the square of the group size, so large networks
+#'     must be split into clusters.
+#'   \item `"sparse"` only stores the non-zero elements and uses a sparse Cholesky
+#'     factor (`Matrix::Cholesky()`), so the whole network can be one group
+#'     (`balancing_grouping_variable = NULL`). Each flow constraint gets the small
+#'     variance `eps`, which keeps the system solvable when constraints are dependent.
+#'     With the default 1e-4 the constraints are practically exact; larger values let
+#'     the nodes balance less exactly. With `lock_negative = TRUE` negative links are
+#'     locked to 0 inside the solution, so the nodes still balance. Clipping afterwards
+#'     (`lock_negative = FALSE`, and the dense method) breaks the balance at nodes
+#'     next to clipped links.
+#' }
+#'
+#' @seealso \code{\link{balance_group_predictions}}, \code{\link{balance_group_sparse}},
+#'   \code{\link{calculate_measurement_error}},
 #'   \code{\link{strategic_network_clustering}}
 #'
 #' @export
@@ -59,12 +86,18 @@ balance_predictions <- function(data,
                                 nodes_to_balance = "complete_nodes",
                                 heavy_vehicle = FALSE,
                                 year,
-                                compute_condition_number = FALSE){
+                                compute_condition_number = FALSE,
+                                method = c("dense", "sparse"),
+                                eps = 1e-4,
+                                lock_negative = TRUE,
+                                max_iter = 20){
 
   if (!is.logical(compute_condition_number) ||
       length(compute_condition_number) != 1L || is.na(compute_condition_number)) {
     stop("compute_condition_number must be TRUE or FALSE.")
   }
+  method <- match.arg(method)
+  stopifnot(eps > 0, max_iter >= 1)
 
   aadt_colname <- if(heavy_vehicle) "heavyAadt" else "aadt"
   suffix <- if(heavy_vehicle) "_heavy" else ""
@@ -86,6 +119,9 @@ balance_predictions <- function(data,
   # Here we need to assign the balancing groups.
   # When joining the balancing groups to the data, this will create duplicates.
 
+  if(is.null(balancing_grouping_variable)){
+    balancing_grouping_variable <- "no_clustering"
+  }
   if(is.character(balancing_grouping_variable) &&
      length(balancing_grouping_variable) == 1){
     if(balancing_grouping_variable == "run_clustering"){
@@ -110,6 +146,8 @@ balance_predictions <- function(data,
   # Initialize result list
   group_data_list <- list()
   group_diagnostics <- list()
+  locked_ids <- NULL
+  imbalances <- numeric(0)
 
   cat("Balancing predictions for all groups... --------------\n")
   # Loop through groups calling fit_and_balance_for_group()
@@ -117,20 +155,38 @@ balance_predictions <- function(data,
     cat("  Balancing predictions for group: ", group, "\n")
     group_data <- dplyr::filter(data, .data[[balancing_grouping_variable]] == group)
 
-    balanced_group_results <- balance_group_predictions(
-      data = group_data,
-      nodes = nodes,
-      colname_aadt = aadt_colname,
-      colname_measurement_sd = "sigma_error",
-      pred = group_data[[pred_colname]],
-      sd = group_data[[sd_colname]],
-      nodes_to_balance = nodes_to_balance,
-      compute_condition_number = compute_condition_number)
+    balanced_group_results <- if (method == "sparse") {
+      balance_group_sparse(
+        data = group_data,
+        nodes = nodes,
+        colname_aadt = aadt_colname,
+        colname_measurement_sd = "sigma_error",
+        pred = group_data[[pred_colname]],
+        sd = group_data[[sd_colname]],
+        nodes_to_balance = nodes_to_balance,
+        eps = eps,
+        lock_negative = lock_negative,
+        max_iter = max_iter)
+    } else {
+      balance_group_predictions(
+        data = group_data,
+        nodes = nodes,
+        colname_aadt = aadt_colname,
+        colname_measurement_sd = "sigma_error",
+        pred = group_data[[pred_colname]],
+        sd = group_data[[sd_colname]],
+        nodes_to_balance = nodes_to_balance,
+        compute_condition_number = compute_condition_number)
+    }
 
     group_data$balanced_pred <- balanced_group_results$results$balanced_pred
     group_data$balanced_sd <- balanced_group_results$results$balanced_sd
     group_data_list[[group]] <- dplyr::select(group_data, id,
                                               balanced_pred, balanced_sd)
+    if (method == "sparse") {
+      locked_ids <- c(locked_ids, group_data$id[balanced_group_results$results$locked])
+      imbalances <- c(imbalances, balanced_group_results$diagnostics$max_imbalance)
+    }
 
     group_diagnostics[[group]] <- list(
       diagnostics = balanced_group_results$diagnostics,
@@ -156,6 +212,12 @@ balance_predictions <- function(data,
   group_diagnostics$measurement_sd <- dplyr::select(data, id, sigma_error)
 
   group_diagnostics$predictions_by_group <- predictions
+
+  if (method == "sparse") {
+    group_diagnostics$locked <- unique(locked_ids)
+    group_diagnostics$max_imbalance <- if (all(is.na(imbalances))) NA_real_ else
+      max(imbalances, na.rm = TRUE)
+  }
 
 
   return(list(balanced_res = predictions_by_link,

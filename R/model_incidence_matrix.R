@@ -60,44 +60,65 @@ build_incidence_matrix <- function(nodes, traffic_links, nodes_to_balance, spars
 
   traffic_link_ids <- traffic_links$id
 
-  triplet_i   <- integer(0)
-  triplet_j   <- integer(0)
-  triplet_x   <- numeric(0)
-  row_names   <- character(0)
+  # Lookups against all nodes and links are done once outside the node loop, and
+  # each node is passed only its own links. Inside the loop they would make the
+  # build time grow with the square of the network size.
+  turning_movements <- nodes$legalTurningMovements[match(relevant_nodes, nodes$id)]
+  if (is.list(turning_movements)) {
+    turning_movements <- vapply(turning_movements, function(tm) {
+      paste0("[", paste(tm, collapse = ", "), "]")
+    }, character(1))
+  }
+  movement_links <- lapply(turning_movements, function(tm) {
+    if (is.na(tm) || tm == "") return(character(0))
+    movements <- jsonlite::fromJSON(tm, simplifyVector = FALSE)
+    unique(as.character(unlist(lapply(movements, function(m) {
+      c(m$incomingId, unlist(m$outgoingIds))
+    }))))
+  })
+  all_links <- as.character(unlist(movement_links))
+  in_data <- all_links %in% traffic_link_ids
+  node_link_ids <- split(all_links[in_data],
+                         factor(rep(seq_along(movement_links), lengths(movement_links))[in_data],
+                                levels = seq_along(movement_links)))
+
+  triplet_i   <- vector("list", length(relevant_nodes))
+  triplet_id  <- vector("list", length(relevant_nodes))
+  triplet_x   <- vector("list", length(relevant_nodes))
+  row_names   <- vector("list", length(relevant_nodes))
   current_row <- 0L
 
-  for (node in relevant_nodes) {
-    node_row          <- dplyr::filter(nodes, id == node)
-    turning_movements <- node_row$legalTurningMovements
-
-    if(is.list(turning_movements)){
-      turning_movements <- paste0("[", paste(turning_movements[[1]], collapse = ", "), "]")
-    }
-
+  for (k in seq_along(relevant_nodes)) {
     results <- process_turning_movements(
-      turning_movements_json = turning_movements,
-      link_ids               = traffic_link_ids,
-      node_id                = node
+      turning_movements_json = turning_movements[[k]],
+      link_ids               = node_link_ids[[k]],
+      node_id                = relevant_nodes[[k]]
     )
 
     rows <- results$constraint_rows
     if (nrow(rows) == 0L) next
 
-    nz        <- which(rows != 0, arr.ind = TRUE)
-    triplet_i <- c(triplet_i, nz[, 1L] + current_row)
-    triplet_j <- c(triplet_j, nz[, 2L])
-    triplet_x <- c(triplet_x, rows[nz])
+    nz              <- which(rows != 0, arr.ind = TRUE)
+    triplet_i[[k]]  <- nz[, 1L] + current_row
+    triplet_id[[k]] <- node_link_ids[[k]][nz[, 2L]]
+    triplet_x[[k]]  <- rows[nz]
 
-    row_names   <- c(row_names, rownames(rows))
-    current_row <- current_row + nrow(rows)
+    row_names[[k]] <- rownames(rows)
+    current_row    <- current_row + nrow(rows)
   }
 
+  # A link id that occurs more than once in traffic_links gets an entry in each
+  # of its columns.
+  link_columns <- split(seq_along(traffic_link_ids), traffic_link_ids)
+  columns      <- link_columns[as.character(unlist(triplet_id))]
+  n_columns    <- lengths(columns)
+
   A1 <- Matrix::sparseMatrix(
-    i        = triplet_i,
-    j        = triplet_j,
-    x        = triplet_x,
+    i        = rep(as.integer(unlist(triplet_i)), n_columns),
+    j        = as.integer(unlist(columns)),
+    x        = rep(as.numeric(unlist(triplet_x)), n_columns),
     dims     = c(current_row, length(traffic_link_ids)),
-    dimnames = list(row_names, traffic_link_ids)
+    dimnames = list(as.character(unlist(row_names)), traffic_link_ids)
   )
 
   if (!sparse) A1 <- as.matrix(A1)
