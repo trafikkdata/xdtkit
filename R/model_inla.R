@@ -13,7 +13,7 @@
 #' @param spatial_term Formula for spatial random effect (default: Besag proper with constraints)
 #'   Note: spatial_term is only used when adjacency_matrix is provided (single spatial effect)
 #' @param heavy_vehicle Logical. Whether or not the model is for heavy vehicles (using the column "heavyAadt" as response) or all vehicles (using column "aadt"). Default FALSE.
-#' @param family INLA family, either "poisson" or "nbinomial" (default: "poisson")
+#' @param family INLA family, either "poisson" or "nbinomial" (default: "nbinomial")
 #' @param verbose Passed directly to INLA. If TRUE, this provides additional modelling details which can be useful for debugging.
 #'
 #' @return Object of class "inla_traffic_model" containing:
@@ -44,7 +44,7 @@ fit_inla_model <- function(data,
                                               adjust.for.con.comp = FALSE,
                                               constr = TRUE),
                            heavy_vehicle = FALSE,
-                           family = "poisson",
+                           family = "nbinomial",
                            verbose = FALSE) {
 
   # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
