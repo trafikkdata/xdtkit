@@ -14,7 +14,7 @@
 #'   flow conservation constraints.
 #' @param balancing_grouping_variable Either a character string specifying a column name
 #'   in `data` for grouping, "run_clustering" to perform strategic network clustering,
-#'   "no_clustering" or NULL to treat all data as one group, or a data frame with cluster
+#'   "no_clustering" or NULL (default) to treat all data as one group, or a data frame with cluster
 #'   assignments containing columns `id` and `cluster_id`.
 #' @param nodes_to_balance Character string specifying which nodes to include in flow
 #'   balancing. Default is "complete_nodes".
@@ -26,10 +26,10 @@
 #'   condition number also for rank-deficient groups, where it is diagnostic only.
 #'   Full-rank groups always calculate it for solver selection. Other diagnostics
 #'   are unaffected. Only used by the dense method.
-#' @param method Either "dense" (default) or "sparse". See Details.
+#' @param method Either "sparse" (default) or "dense". See Details.
 #' @param eps Variance of each flow constraint with `method = "sparse"`.
 #'   Default is 1e-4.
-#' @param lock_negative Logical, default TRUE. With `method = "sparse"`, links
+#' @param lock_negative Logical, default FALSE. With `method = "sparse"`, links
 #'   with negative balanced values are locked to 0 and the system is solved again.
 #' @param max_iter Maximum number of solves with `lock_negative = TRUE`.
 #'   Default is 20.
@@ -82,14 +82,14 @@
 #' @importFrom rlang .data
 balance_predictions <- function(data,
                                 nodes,
-                                balancing_grouping_variable,
+                                balancing_grouping_variable = NULL,
                                 nodes_to_balance = "complete_nodes",
                                 heavy_vehicle = FALSE,
                                 year,
                                 compute_condition_number = FALSE,
-                                method = c("dense", "sparse"),
+                                method = "sparse",
                                 eps = 1e-4,
-                                lock_negative = TRUE,
+                                lock_negative = FALSE,
                                 max_iter = 20){
 
   if (!is.logical(compute_condition_number) ||
@@ -302,7 +302,8 @@ balance_group_predictions <- function(data, nodes, model = NULL, pred = NULL, sd
                                       constraint_matrix = NULL,
                                       colname_aadt = "heavyAadt", colname_measurement_sd = "sigma_error",
                                       lambda = 1e-10, nodes_to_balance,
-                                      compute_condition_number = FALSE){
+                                      compute_condition_number = FALSE,
+                                      ginv_tol = 1e-12){
   if (!is.logical(compute_condition_number) ||
       length(compute_condition_number) != 1L || is.na(compute_condition_number)) {
     stop("compute_condition_number must be TRUE or FALSE.")
@@ -440,8 +441,7 @@ balance_group_predictions <- function(data, nodes, model = NULL, pred = NULL, sd
   }
   if (rank_deficit > 0) {
     # Use pseudoinverse for rank-deficient systems
-    #Sigma_b_inv <- MASS::ginv(Sigma_b)
-    Sigma_b_inv <- MASS::ginv(Sigma_b, tol = getOption("xdt_ginv_tol", sqrt(.Machine$double.eps)))
+    Sigma_b_inv <- MASS::ginv(Sigma_b, tol = ginv_tol)
     method <- "pseudoinverse"
   } else if (condition_number > 1e12) {
     # Use regularization for ill-conditioned systems
